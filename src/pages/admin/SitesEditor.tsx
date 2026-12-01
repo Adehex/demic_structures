@@ -125,7 +125,13 @@ export function SitesEditor() {
               stage={stage}
               index={i}
               total={site.stages.length}
-              onChange={(next) => updateSite({ stages: replaceAt(site.stages, i, next) })}
+              onChange={(update) => setContent((current) => ({
+                ...current,
+                caseStudies: current.caseStudies.map((entry) => entry.id === site.id ? {
+                  ...entry,
+                  stages: entry.stages.map((currentStage) => currentStage.id === stage.id ? update(currentStage) : currentStage),
+                } : entry),
+              }))}
               onMove={(dir) => updateSite({ stages: moveItem(site.stages, i, i + dir) })}
               onDelete={() => updateSite({ stages: removeAt(site.stages, i) })} />
 

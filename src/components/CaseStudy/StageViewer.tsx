@@ -251,7 +251,7 @@ export function StageViewer({ stages }: StageViewerProps) {
                   i === photoIndex ? 'border-signal' : 'border-transparent hover:border-bone-200'}`
                   }>
                   
-                      <img src={p.src} alt="" className="aspect-square w-full object-cover" />
+                      <img src={p.src} alt="" loading="lazy" decoding="async" className="aspect-square w-full object-cover" />
                     </button>
                 )}
                 </div>

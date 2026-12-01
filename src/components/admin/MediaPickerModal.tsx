@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  CheckIcon,
-  FilmIcon,
   ImageIcon,
   Loader2Icon,
   PlayIcon,
@@ -11,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { MediaItem } from '../../types/media';
 import { formatBytes, uploadMediaFile } from '../../utils/mediaUpload';
+import { requestJson } from '../../utils/api';
 
 type MediaPickerModalProps = {
   isOpen: boolean;
@@ -31,33 +30,26 @@ export function MediaPickerModal({
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const loadMedia = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/media');
-      if (res.ok) {
-        const data = await res.json();
-        setMediaList(data);
-      }
-    } catch (err) {
-      console.warn('Failed to load media list', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (isOpen) {
-      loadMedia();
-    }
+    if (!isOpen) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    requestJson<MediaItem[]>('/api/media')
+      .then((items) => { if (active) setMediaList(items); })
+      .catch((failure: Error) => { if (active) setError(failure.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [isOpen]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setUploading(true);
+    setError(null);
     try {
       for (const file of Array.from(files)) {
         const item = await uploadMediaFile(file);
@@ -67,8 +59,8 @@ export function MediaPickerModal({
         onClose();
         break;
       }
-    } catch (err: any) {
-      alert(err.message || 'Upload failed');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -136,6 +128,7 @@ export function MediaPickerModal({
 
         {/* Media Grid */}
         <div className="flex-1 overflow-y-auto p-6 [scrollbar-width:thin]">
+          {error && <p role="alert" className="mb-3 text-sm text-red-300">{error}</p>}
           {loading ? (
             <div className="flex h-64 items-center justify-center">
               <Loader2Icon className="h-8 w-8 animate-spin text-signal" />
@@ -171,7 +164,7 @@ export function MediaPickerModal({
                         </div>
                       </div>
                     ) : (
-                      <img src={item.url} alt={item.originalName} className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+                      <img src={item.url} alt={item.originalName} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
                     )}
                     <span className="absolute left-2 top-2 rounded bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-medium text-bone-100 uppercase tracking-wider">
                       {item.type}

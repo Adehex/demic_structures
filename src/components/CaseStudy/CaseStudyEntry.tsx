@@ -50,7 +50,7 @@ export function CaseStudyEntry({ study }: CaseStudyEntryProps) {
         <div className="grid grid-cols-2 gap-2 self-start sm:gap-4 lg:col-span-7">
           {comparison.map((img, i) =>
           <figure key={img.src} className="relative">
-              <img src={img.src} alt={img.alt} className="aspect-[3/4] w-full rounded-sm object-cover" />
+              <img src={img.src} alt={img.alt} loading="lazy" decoding="async" className="aspect-[3/4] w-full rounded-sm object-cover" />
               <figcaption
               className={`absolute left-3 top-3 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] ${
               i === 1 ? 'bg-signal text-ink-950' : 'bg-ink-950/85 text-white'}`

@@ -7,7 +7,7 @@ export type MediaItem = {
   size: number;
   type: 'image' | 'video';
   uploadedAt: string;
-  provider: 'local' | 'cloudinary' | 'supabase';
+  provider: 'local' | 'cloudinary' | 'supabase' | 'vercel-blob';
 };
 
 export type MediaConfig = {

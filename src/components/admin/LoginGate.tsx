@@ -4,16 +4,26 @@ import { ArrowLeftIcon, LockIcon } from 'lucide-react';
 import { Wordmark } from '../Wordmark';
 
 type LoginGateProps = {
-  onLogin: (passcode: string) => boolean;
+  onLogin: (passcode: string) => Promise<void>;
 };
 
 export function LoginGate({ onLogin }: LoginGateProps) {
   const [passcode, setPasscode] = useState('');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError(!onLogin(passcode));
+    if (pending) return;
+    setError(null);
+    setPending(true);
+    try {
+      await onLogin(passcode);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not sign in. Try again.');
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -40,9 +50,9 @@ export function LoginGate({ onLogin }: LoginGateProps) {
                 value={passcode}
                 onChange={(e) => {
                   setPasscode(e.target.value);
-                  setError(false);
+                  setError(null);
                 }}
-                aria-invalid={error}
+                aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'passcode-error' : undefined}
                 className={`w-full rounded-md border bg-white/[0.04] py-3.5 pl-11 pr-4 text-base text-white placeholder:text-ink-400 focus:outline-none ${
                 error ? 'border-red-400' : 'border-white/15 focus:border-signal'}`
@@ -52,16 +62,16 @@ export function LoginGate({ onLogin }: LoginGateProps) {
             </div>
             {error &&
             <p id="passcode-error" role="alert" className="mt-2 text-sm text-red-300">
-                That passcode isn’t right. Check with your administrator.
+                {error}
               </p>
             }
           </div>
           <button
             type="submit"
-            disabled={!passcode}
+            disabled={!passcode || pending}
             className="w-full rounded-full bg-signal py-3.5 text-sm font-semibold text-ink-950 transition-colors duration-150 ease-out hover:bg-white disabled:opacity-50">
             
-            Sign in
+            {pending ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
       </div>

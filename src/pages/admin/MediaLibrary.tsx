@@ -22,12 +22,14 @@ import { format } from 'date-fns';
 import { PageHeader } from '../../components/admin/PageHeader';
 import type { MediaConfig, MediaItem } from '../../types/media';
 import { formatBytes, uploadMediaFile } from '../../utils/mediaUpload';
+import { requestJson } from '../../utils/api';
 
 export function MediaLibrary() {
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'image' | 'video'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<MediaItem | null>(null);
@@ -43,14 +45,11 @@ export function MediaLibrary() {
 
   const loadMedia = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await fetch('/api/media');
-      if (res.ok) {
-        const data = await res.json();
-        setMediaList(data);
-      }
+      setMediaList(await requestJson<MediaItem[]>('/api/media'));
     } catch (err) {
-      console.warn('Failed to fetch media database', err);
+      setLoadError(err instanceof Error ? err.message : 'Could not load the Media Library.');
     } finally {
       setLoading(false);
     }
@@ -68,7 +67,7 @@ export function MediaLibrary() {
 
   useEffect(() => {
     loadMedia();
-    loadConfig();
+    if (import.meta.env.DEV) loadConfig();
   }, []);
 
   const handleFileUpload = async (files: FileList | null) => {
@@ -96,17 +95,15 @@ export function MediaLibrary() {
   const handleDelete = async (id: string, name: string) => {
     if (!window.confirm(`Delete "${name}" from media database?`)) return;
     try {
-      const res = await fetch('/api/media', {
+      await requestJson('/api/media', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id })
       });
-      if (res.ok) {
-        setMediaList((prev) => prev.filter((m) => m.id !== id));
-        if (previewItem?.id === id) setPreviewItem(null);
-      }
+      setMediaList((prev) => prev.filter((m) => m.id !== id));
+      if (previewItem?.id === id) setPreviewItem(null);
     } catch (err) {
-      alert('Failed to delete media item.');
+      window.alert(err instanceof Error ? err.message : 'Failed to delete media item.');
     }
   };
 
@@ -159,13 +156,13 @@ export function MediaLibrary() {
         description="Centralized storage holding all project images, site updates, and construction inspection videos."
         action={
           <div className="flex items-center gap-2">
-            <button
+            {import.meta.env.DEV && <button
               type="button"
               onClick={() => setShowSettings(true)}
               className="inline-flex items-center gap-1.5 rounded-full border border-bone-200 bg-white px-3.5 py-2 text-xs font-semibold text-ink-800 transition-colors hover:border-ink-900 hover:text-ink-900">
               <Settings2Icon className="h-3.5 w-3.5 text-ink-500" />
               Storage Settings
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -244,14 +241,16 @@ export function MediaLibrary() {
             <CloudIcon className="h-4 w-4 text-ink-400" />
           </div>
           <p className="mt-1 text-base font-bold font-display text-ink-950 capitalize">
-            {config.provider === 'cloudinary' ? 'Cloudinary CDN' : config.provider === 'supabase' ? 'Supabase Storage' : 'Local Disk'}
+            {import.meta.env.DEV
+              ? (config.provider === 'cloudinary' ? 'Cloudinary CDN' : config.provider === 'supabase' ? 'Supabase Storage' : 'Local Disk')
+              : 'Vercel Blob'}
           </p>
-          <button
+          {import.meta.env.DEV && <button
             type="button"
             onClick={() => setShowSettings(true)}
             className="mt-0.5 text-xs font-semibold text-signal-dark underline hover:text-ink-900">
             Configure Cloud
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -287,6 +286,14 @@ export function MediaLibrary() {
       {loading ? (
         <div className="flex h-64 items-center justify-center">
           <Loader2Icon className="h-8 w-8 animate-spin text-signal" />
+        </div>
+      ) : loadError ? (
+        <div className="rounded-lg border border-bone-200 bg-white p-6 text-sm">
+          <p role="alert" className="text-red-700">{loadError}</p>
+          <button type="button" onClick={loadMedia} className="mt-3 inline-flex items-center gap-2 font-semibold text-ink-900">
+            <RefreshCwIcon className="h-4 w-4" />
+            Retry
+          </button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-bone-300 bg-white p-12 text-center">
@@ -332,6 +339,8 @@ export function MediaLibrary() {
                     <img
                       src={item.url}
                       alt={item.originalName}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                     />
                   )}
@@ -436,7 +445,7 @@ export function MediaLibrary() {
       )}
 
       {/* Cloud Storage Settings Modal */}
-      {showSettings && (
+      {import.meta.env.DEV && showSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-xl border border-bone-200 bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-bone-200 pb-4">

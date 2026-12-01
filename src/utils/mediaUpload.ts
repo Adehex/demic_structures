@@ -1,4 +1,7 @@
 import type { MediaConfig, MediaItem } from '../types/media';
+import { requestJson } from './api';
+import { blobMediaItem, MAX_BLOB_UPLOAD_BYTES, mediaPath } from './blobMedia';
+import { preparePhoto } from './image';
 
 /**
  * Reads a File object into a base64 string
@@ -17,9 +20,42 @@ export function fileToBase64(file: File): Promise<string> {
 }
 
 /**
- * Uploads a file using the configured provider (Local server or Cloudinary/Supabase)
+ * Uploads a file and returns a URL that can be saved with the site content.
  */
 export async function uploadMediaFile(file: File, config?: MediaConfig): Promise<MediaItem> {
+  if (!import.meta.env.DEV) {
+    const prepared = file.type.startsWith('image/') ? await preparePhoto(file) : file;
+    if (prepared.size === 0) throw new Error(`“${file.name}” is empty.`);
+    if (prepared.size > MAX_BLOB_UPLOAD_BYTES) throw new Error(`“${file.name}” exceeds the 100 MB upload limit.`);
+    const pathname = mediaPath(prepared, file.name);
+    const multipart = prepared.size > 5 * 1024 * 1024;
+    const { clientToken } = await requestJson<{ clientToken: string }>('/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'blob.generate-client-token', payload: { pathname, multipart } }),
+    });
+    if (!clientToken) throw new Error('Could not authorize the upload. Try again.');
+    const { put } = await import('@vercel/blob/client');
+    const signal = AbortSignal.timeout(prepared.type.startsWith('image/') ? 45000 : 10 * 60 * 1000);
+    let blob: Awaited<ReturnType<typeof put>>;
+    try {
+      blob = await put(pathname, prepared, {
+        access: 'public',
+        contentType: prepared.type,
+        token: clientToken,
+        multipart,
+        abortSignal: signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw new Error(`Uploading “${file.name}” timed out. Check your connection and try again.`);
+      if (error instanceof TypeError) throw new Error('Could not reach media storage. Check your connection and try again.');
+      throw error;
+    }
+    const item = blobMediaItem({ ...blob, size: prepared.size, uploadedAt: new Date() });
+    if (!item) throw new Error('The upload returned an invalid media file.');
+    return { ...item, originalName: file.name };
+  }
+
   // 1. Cloudinary upload if configured
   if (config?.provider === 'cloudinary' && config.cloudinary?.cloudName && config.cloudinary?.uploadPreset) {
     const formData = new FormData();
@@ -53,7 +89,7 @@ export async function uploadMediaFile(file: File, config?: MediaConfig): Promise
     };
 
     // Register with local database
-    await fetch('/api/media', {
+    await requestJson('/api/media', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(mediaItem)
@@ -70,19 +106,13 @@ export async function uploadMediaFile(file: File, config?: MediaConfig): Promise
     base64
   };
 
-  const res = await fetch('/api/upload', {
+  const result = await requestJson<{ media: MediaItem }>('/api/upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Server upload failed');
-  }
-
-  const result = await res.json();
-  return result.media as MediaItem;
+  return result.media;
 }
 
 export function formatBytes(bytes: number, decimals = 1): string {

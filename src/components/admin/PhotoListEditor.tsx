@@ -6,17 +6,16 @@ import { IconButton } from './IconButton';
 import { moveItem, removeAt, replaceAt } from '../../utils/array';
 import { uploadMediaFile } from '../../utils/mediaUpload';
 import { MediaPickerModal } from './MediaPickerModal';
-import type { MediaItem } from '../../types/media';
 
 type PhotoListEditorProps = {
   photos: StagePhoto[];
-  onChange: (photos: StagePhoto[]) => void;
+  onChange: (update: (photos: StagePhoto[]) => StagePhoto[]) => void;
   defaultAlt: string;
 };
 
 export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEditorProps) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -24,33 +23,33 @@ export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEdito
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    setBusy(true);
     setError(null);
     const added: StagePhoto[] = [];
     const failures: string[] = [];
-    for (const file of Array.from(files)) {
+    for (const [index, file] of Array.from(files).entries()) {
+      setProgress(`Uploading ${index + 1} of ${files.length}…`);
       try {
         const item = await uploadMediaFile(file);
         added.push({ src: item.url, alt: defaultAlt });
       } catch (err) {
-        failures.push(err instanceof Error ? err.message : file.name);
+        failures.push(`${file.name} — ${err instanceof Error ? err.message : 'Upload failed.'}`);
       }
     }
-    if (added.length) onChange([...photos, ...added]);
+    if (added.length) onChange((current) => [...current, ...added]);
     if (failures.length) setError(failures.join(' '));
-    setBusy(false);
+    setProgress(null);
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const handleSelectFromLibrary = (item: MediaItem) => {
-    onChange([...photos, { src: item.url, alt: defaultAlt }]);
+  const handleSelectFromLibrary = (src: string) => {
+    onChange((current) => [...current, { src, alt: defaultAlt }]);
     setPickerOpen(false);
   };
 
   const addLink = () => {
     const src = link.trim();
     if (!src) return;
-    onChange([...photos, { src, alt: defaultAlt }]);
+    onChange((current) => [...current, { src, alt: defaultAlt }]);
     setLink('');
   };
 
@@ -64,7 +63,7 @@ export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEdito
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {photos.map((photo, i) =>
         <li key={`${photo.src.slice(-40)}-${i}`} className="flex flex-col overflow-hidden rounded-md border border-bone-200">
-              <img src={photo.src} alt={photo.alt} className="aspect-[4/3] w-full object-cover" />
+              <img src={photo.src} alt={photo.alt} loading="lazy" decoding="async" className="aspect-[4/3] w-full object-cover" />
               <div className="flex flex-1 flex-col gap-2 p-2">
                 <label className="sr-only" htmlFor={`alt-${i}-${photo.src.length}`}>
                   Photo {i + 1} description
@@ -72,24 +71,27 @@ export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEdito
                 <input
               id={`alt-${i}-${photo.src.length}`}
               value={photo.alt}
-              onChange={(e) => onChange(replaceAt(photos, i, { ...photo, alt: e.target.value }))}
+              onChange={(e) => {
+                const alt = e.target.value;
+                onChange((current) => replaceAt(current, i, { ...photo, alt }));
+              }}
               placeholder="Describe the photo"
               className={`${inputClass} !px-2.5 !py-1.5 !text-xs`} />
             
                 <div className="mt-auto flex items-center justify-between">
                   <div className="flex">
-                    <IconButton label="Move earlier" onClick={() => onChange(moveItem(photos, i, i - 1))} disabled={i === 0}>
+                    <IconButton label="Move earlier" onClick={() => onChange((current) => moveItem(current, i, i - 1))} disabled={i === 0}>
                       <ArrowLeftIcon className="h-4 w-4" />
                     </IconButton>
                     <IconButton
                   label="Move later"
-                  onClick={() => onChange(moveItem(photos, i, i + 1))}
+                  onClick={() => onChange((current) => moveItem(current, i, i + 1))}
                   disabled={i === photos.length - 1}>
                   
                       <ArrowRightIcon className="h-4 w-4" />
                     </IconButton>
                   </div>
-                  <IconButton label="Remove photo" tone="danger" onClick={() => onChange(removeAt(photos, i))}>
+                  <IconButton label="Remove photo" tone="danger" onClick={() => onChange((current) => removeAt(current, i))}>
                     <Trash2Icon className="h-4 w-4" />
                   </IconButton>
                 </div>
@@ -107,11 +109,11 @@ export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEdito
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          disabled={busy}
+          disabled={Boolean(progress)}
           className="inline-flex items-center justify-center gap-2 rounded-md bg-ink-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-ink-700 disabled:opacity-60">
           
-          {busy ? <Loader2Icon className="h-4 w-4 animate-spin" /> : <UploadIcon className="h-4 w-4" />}
-          {busy ? 'Uploading…' : 'Upload photos'}
+          {progress ? <Loader2Icon className="h-4 w-4 animate-spin" /> : <UploadIcon className="h-4 w-4" />}
+          <span aria-live="polite">{progress ?? 'Upload photos'}</span>
         </button>
 
         <button
@@ -127,6 +129,7 @@ export function PhotoListEditor({ photos, onChange, defaultAlt }: PhotoListEdito
           type="file"
           accept="image/*"
           multiple
+          disabled={Boolean(progress)}
           className="sr-only"
           tabIndex={-1}
           onChange={(e) => handleFiles(e.target.files)} />

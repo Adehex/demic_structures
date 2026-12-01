@@ -6,7 +6,6 @@ import { IconButton } from './IconButton';
 import { removeAt, replaceAt } from '../../utils/array';
 import { uploadMediaFile } from '../../utils/mediaUpload';
 import { MediaPickerModal } from './MediaPickerModal';
-import type { MediaItem } from '../../types/media';
 
 type VideoListEditorProps = {
   videos: SiteVideo[];
@@ -43,17 +42,17 @@ export function VideoListEditor({ videos, onChange }: VideoListEditorProps) {
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const handleSelectFromLibrary = (item: MediaItem) => {
+  const handleSelectFromLibrary = (src: string, name = 'Site clip') => {
     if (targetIndex !== null && targetIndex >= 0 && targetIndex < videos.length) {
       onChange(replaceAt(videos, targetIndex, {
         ...videos[targetIndex],
-        src: item.url,
-        title: videos[targetIndex].title || item.originalName.replace(/\.[^/.]+$/, ''),
+        src,
+        title: videos[targetIndex].title || name.replace(/\.[^/.]+$/, ''),
       }));
     } else {
       onChange([...videos, {
-        title: item.originalName.replace(/\.[^/.]+$/, ''),
-        src: item.url,
+        title: name.replace(/\.[^/.]+$/, ''),
+        src,
       }]);
     }
     setPickerOpen(false);

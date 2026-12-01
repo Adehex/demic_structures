@@ -10,7 +10,7 @@ type StageEditorProps = {
   stage: BuildStage;
   index: number;
   total: number;
-  onChange: (stage: BuildStage) => void;
+  onChange: (update: (stage: BuildStage) => BuildStage) => void;
   onMove: (direction: -1 | 1) => void;
   onDelete: () => void;
 };
@@ -29,7 +29,7 @@ const statusChip: Record<StageStatus, string> = {
 
 export function StageEditor({ stage, index, total, onChange, onMove, onDelete }: StageEditorProps) {
   const [open, setOpen] = useState(stage.status === 'current');
-  const update = (patch: Partial<BuildStage>) => onChange({ ...stage, ...patch });
+  const update = (patch: Partial<BuildStage>) => onChange((current) => ({ ...current, ...patch }));
 
   return (
     <li className="rounded-md border border-bone-200 bg-white">
@@ -81,7 +81,11 @@ export function StageEditor({ stage, index, total, onChange, onMove, onDelete }:
           </div>
           <Field label="What happened" value={stage.summary} onChange={(summary) => update({ summary })} multiline rows={3} />
           <LinesField key={stage.id} label="Work items" value={stage.works} onChange={(works) => update({ works })} rows={4} />
-          <PhotoListEditor photos={stage.photos} onChange={(photos) => update({ photos })} defaultAlt={stage.title} />
+          <PhotoListEditor
+            photos={stage.photos}
+            onChange={(updatePhotos) => onChange((current) => ({ ...current, photos: updatePhotos(current.photos) }))}
+            defaultAlt={stage.title}
+          />
         </div>
       }
     </li>);

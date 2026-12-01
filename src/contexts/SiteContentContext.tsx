@@ -5,6 +5,7 @@ import { caseStudies } from '../data/caseStudy';
 import { processSteps, services } from '../data/services';
 import type { SiteContent } from '../types/content';
 import savedContentData from '../data/savedContent.json';
+import { requestJson } from '../utils/api';
 
 type SaveState = 'saved' | 'saving' | 'error';
 
@@ -19,9 +20,14 @@ type SiteContentContextValue = {
   hasUnsavedChanges: boolean;
   isSaving: boolean;
   saveMessage: string | null;
+  loadingPublishedContent: boolean;
+  publishedContentError: string | null;
 };
 
 const STORAGE_KEY = 'demic-site-content-v1';
+const PUBLISHED_KEY = 'demic-published-revision';
+const SAVE_URL = '/api/save-content';
+type PublishedContent = { content: SiteContent | null; revision: string | null };
 
 export const fallbackDefaultContent: SiteContent = { company, stats, projects, caseStudies, services, processSteps };
 export const defaultContent: SiteContent = (savedContentData as unknown as SiteContent) || fallbackDefaultContent;
@@ -29,90 +35,124 @@ export const defaultContent: SiteContent = (savedContentData as unknown as SiteC
 const SiteContentContext = createContext<SiteContentContextValue | null>(null);
 
 export function SiteContentProvider({ children }: { children: React.ReactNode }) {
-  const [content, setContentState] = useState<SiteContent>(loadContent);
+  const [content, setContentState] = useState<SiteContent>(() => import.meta.env.DEV ? loadContent() : defaultContent);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [isCustomised, setIsCustomised] = useState(() => hasStoredContent());
+  const [isCustomised, setIsCustomised] = useState(() => import.meta.env.DEV && hasStoredContent());
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [loadingPublishedContent, setLoadingPublishedContent] = useState(!import.meta.env.DEV);
+  const [publishedContentError, setPublishedContentError] = useState<string | null>(null);
+  const revision = useRef<string | null>(null);
+  const editVersion = useRef(0);
+  const dirty = useRef(false);
+  const saving = useRef(false);
 
   const saveContent = useCallback(async (contentToSave?: SiteContent): Promise<boolean> => {
+    if (saving.current) return false;
     const data = contentToSave ?? content;
+    const version = editVersion.current;
+    saving.current = true;
     setIsSaving(true);
     setSaveState('saving');
+    setSaveMessage(null);
     try {
-      // 1. Persist to browser localStorage
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      setIsCustomised(true);
-
-      // 2. Persist to local file on disk via server endpoint so public site has it permanently
+      const result = await requestJson<{ success: boolean; revision?: string }>(SAVE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(import.meta.env.DEV ? data : { content: data, revision: revision.current }),
+      });
+      if (!result.success) throw new Error('Could not publish the changes. Try again.');
       try {
-        const res = await fetch('/api/save-content', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
-        });
-        if (!res.ok) {
-          console.warn('Server file persistence returned non-200 status');
+        if (import.meta.env.DEV) {
+          if (contentToSave) window.localStorage.removeItem(STORAGE_KEY);
+          else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } else if (result.revision) {
+          revision.current = result.revision;
+          window.localStorage.removeItem(STORAGE_KEY);
+          window.localStorage.setItem(PUBLISHED_KEY, result.revision);
         }
-      } catch (err) {
-        console.warn('Could not reach backend save endpoint, saved locally in browser', err);
+      } catch {
+        // The server already saved the content. Browser storage only syncs tabs.
       }
 
-      setSaveState('saved');
+      const stillCurrent = editVersion.current === version;
+      if (stillCurrent) {
+        if (contentToSave) setContentState(contentToSave);
+        dirty.current = false;
+        setHasUnsavedChanges(false);
+      }
+      setIsCustomised(!contentToSave);
       setLastSaved(new Date());
-      setHasUnsavedChanges(false);
-      setSaveMessage('Saved! Your changes are now live on the public website.');
-      setTimeout(() => setSaveMessage(null), 6000);
+      setSaveState('saved');
+      setSaveMessage(stillCurrent ? 'Saved to the website.' : 'Saved. Your latest edits still need to be saved.');
       return true;
-    } catch {
+    } catch (error) {
       setSaveState('error');
-      setSaveMessage('Failed to save changes. Please check browser storage.');
+      setSaveMessage(error instanceof Error ? error.message : 'Could not publish the changes. Try again.');
       return false;
     } finally {
+      saving.current = false;
       setIsSaving(false);
     }
   }, [content]);
 
-
-
-  // Keep open website tabs in sync with edits made in portal tabs
   useEffect(() => {
+    let active = true;
+    let latestRead = 0;
+    const loadPublished = async () => {
+      const read = ++latestRead;
+      try {
+        const published = await requestJson<PublishedContent>(SAVE_URL);
+        if (!active || read !== latestRead || dirty.current || saving.current) return;
+        revision.current = published.revision;
+        // Preserve drafts created in this browser before the first cloud publish.
+        const hasLegacyDraft = !published.content && /^\/ademola(?:\/|$)/.test(window.location.pathname) && hasStoredContent();
+        setContentState(published.content ? normalizeContent(published.content) : hasLegacyDraft ? loadContent() : defaultContent);
+        setIsCustomised(Boolean(published.content) || hasLegacyDraft);
+        setPublishedContentError(null);
+      } catch (error) {
+        if (active && read === latestRead && !dirty.current) {
+          setPublishedContentError(error instanceof Error ? error.message : 'Could not load the published site.');
+        }
+      } finally {
+        if (active && read === latestRead) setLoadingPublishedContent(false);
+      }
+    };
+    if (!import.meta.env.DEV) void loadPublished();
+
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return;
-      setContentState(loadContent());
-      setHasUnsavedChanges(false);
+      if (dirty.current || saving.current) return;
+      if (!import.meta.env.DEV && event.key === PUBLISHED_KEY) void loadPublished();
+      if (import.meta.env.DEV && event.key === STORAGE_KEY) {
+        setContentState(loadContent());
+        setIsCustomised(hasStoredContent());
+      }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const setContent = useCallback((updater: (current: SiteContent) => SiteContent) => {
-    setContentState((current) => {
-      const next = updater(current);
-      setHasUnsavedChanges(true);
-      return next;
-    });
+    editVersion.current++;
+    dirty.current = true;
+    setHasUnsavedChanges(true);
+    setContentState(updater);
   }, []);
 
-  const resetContent = useCallback(async () => {
-    window.localStorage.removeItem(STORAGE_KEY);
-    setContentState(fallbackDefaultContent);
-    setLastSaved(null);
-    setSaveState('saved');
-    setIsCustomised(false);
-    setHasUnsavedChanges(false);
-    try {
-      await fetch('/api/save-content', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fallbackDefaultContent),
-      });
-    } catch {
-      // ignore
-    }
-  }, []);
+  const resetContent = useCallback(() => {
+    void saveContent(fallbackDefaultContent);
+  }, [saveContent]);
+
+  useEffect(() => {
+    if (!saveMessage || saveState !== 'saved') return;
+    const timeout = window.setTimeout(() => setSaveMessage(null), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [saveMessage, saveState]);
 
   const value = useMemo(
     () => ({
@@ -125,9 +165,12 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
       isCustomised,
       hasUnsavedChanges,
       isSaving,
-      saveMessage
+      saveMessage,
+      loadingPublishedContent,
+      publishedContentError,
     }),
-    [content, setContent, saveContent, resetContent, saveState, lastSaved, isCustomised, hasUnsavedChanges, isSaving, saveMessage]
+    [content, setContent, saveContent, resetContent, saveState, lastSaved, isCustomised, hasUnsavedChanges, isSaving, saveMessage,
+      loadingPublishedContent, publishedContentError]
   );
 
   return <SiteContentContext.Provider value={value}>{children}</SiteContentContext.Provider>;
@@ -151,18 +194,21 @@ function loadContent(): SiteContent {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultContent;
-    const parsed = JSON.parse(raw) as Partial<SiteContent>;
-    const merged = { ...defaultContent, ...parsed };
-    if (merged.company) {
-      if (merged.company.name === 'Demic Structures' || !merged.company.name) {
-        merged.company.name = 'Demics Homes';
-      }
-      if (merged.company.logo === '/demic-logo.png' || !merged.company.logo) {
-        merged.company.logo = '/demics-homes-logo.png';
-      }
-    }
-    return merged;
+    return normalizeContent(JSON.parse(raw) as Partial<SiteContent>);
   } catch {
     return defaultContent;
   }
+}
+
+function normalizeContent(content: Partial<SiteContent>): SiteContent {
+  const merged = { ...defaultContent, ...content };
+  const { name, logo } = merged.company;
+  return {
+    ...merged,
+    company: {
+      ...merged.company,
+      name: !name || name === 'Demic Structures' ? 'Demics Homes' : name,
+      logo: !logo || logo === '/demic-logo.png' ? '/demics-homes-logo.png' : logo,
+    },
+  };
 }
