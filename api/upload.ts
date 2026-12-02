@@ -1,6 +1,6 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { json, requireAdmin } from '../server/adminSession.js';
-import { MAX_BLOB_UPLOAD_BYTES, mediaPathInfo } from '../src/utils/blobMedia.js';
+import { MAX_BLOB_UPLOAD_BYTES, mediaPathInfo } from '../shared/blobMedia.js';
 
 export default {
   async fetch(request: Request) {

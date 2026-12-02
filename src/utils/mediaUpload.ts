@@ -1,6 +1,6 @@
 import type { MediaConfig, MediaItem } from '../types/media';
 import { requestJson } from './api';
-import { blobMediaItem, MAX_BLOB_UPLOAD_BYTES, mediaPath } from './blobMedia';
+import { blobMediaItem, MAX_BLOB_UPLOAD_BYTES, mediaPath } from '../../shared/blobMedia';
 import { preparePhoto } from './image';
 
 /**

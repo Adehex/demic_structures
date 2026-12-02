@@ -1,6 +1,6 @@
 import { del, list } from '@vercel/blob';
 import { json, requireAdmin } from '../server/adminSession.js';
-import { blobMediaItem, MEDIA_PREFIX, mediaPathInfo } from '../src/utils/blobMedia.js';
+import { blobMediaItem, MEDIA_PREFIX, mediaPathInfo } from '../shared/blobMedia.js';
 import type { MediaItem } from '../src/types/media.js';
 
 export default {

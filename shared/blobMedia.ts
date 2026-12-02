@@ -1,4 +1,4 @@
-import type { MediaItem } from '../types/media';
+import type { MediaItem } from '../src/types/media.js';
 
 const mediaTypes: Record<string, string> = {
   jpg: 'image/jpeg',
