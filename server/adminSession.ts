@@ -2,7 +2,12 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const cookieName = '__Host-demic-admin';
 const sessionSeconds = 8 * 60 * 60;
+const minPasscodeLength = 8;
 const passcode = () => process.env.ADMIN_PASSCODE?.trim() ?? '';
+const hasPasscode = () => passcode().length >= minPasscodeLength;
+const missingPasscode = () => json({
+  error: `Set ADMIN_PASSCODE on Vercel to a passcode of at least ${minPasscodeLength} characters.`,
+}, 503);
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const signature = (expiry: string) => createHmac('sha256', passcode()).update(expiry).digest('hex');
 
@@ -21,12 +26,12 @@ export function isAdmin(request: Request) {
   const token = request.headers.get('cookie')?.split(';').map((value) => value.trim())
     .find((value) => value.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
   const parts = token?.match(/^(\d+)\.([a-f\d]{64})$/);
-  return Boolean(passcode().length >= 24 && parts && Number(parts[1]) > Date.now() / 1000 &&
+  return Boolean(hasPasscode() && parts && Number(parts[1]) > Date.now() / 1000 &&
     timingSafeEqual(Buffer.from(parts[2], 'hex'), Buffer.from(signature(parts[1]), 'hex')));
 }
 
 export function requireAdmin(request: Request) {
-  if (passcode().length < 24) return json({ error: 'Configure ADMIN_PASSCODE on Vercel to enable the portal.' }, 503);
+  if (!hasPasscode()) return missingPasscode();
   if (!isSameOrigin(request)) return json({ error: 'This request must come from the portal.' }, 403);
   if (!isAdmin(request)) return json({ error: 'Your session expired. Sign in again and retry.' }, 401);
 }
@@ -36,7 +41,7 @@ function sessionCookie(token: string, maxAge: number) {
 }
 
 export async function adminSession(request: Request) {
-  if (passcode().length < 24) return json({ error: 'Configure ADMIN_PASSCODE on Vercel to enable the portal.' }, 503);
+  if (!hasPasscode()) return missingPasscode();
   if (!isSameOrigin(request)) return json({ error: 'This request must come from the portal.' }, 403);
   if (request.method === 'GET') return json({ authenticated: isAdmin(request) });
   if (request.method === 'DELETE') return json({ authenticated: false }, 200, { 'Set-Cookie': sessionCookie('', 0) });
