@@ -1,5 +1,5 @@
 import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
-import { json, requireAdmin } from '../server/adminSession';
+import { json, requireAdmin } from '../server/adminSession.js';
 
 const contentPath = 'site-content.json';
 const conflict = () => json({ error: 'The site was updated elsewhere. Copy any unsaved edits, then refresh before publishing.' }, 409);

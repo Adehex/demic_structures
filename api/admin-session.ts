@@ -1,3 +1,3 @@
-import { adminSession } from '../server/adminSession';
+import { adminSession } from '../server/adminSession.js';
 
 export default { fetch: adminSession };

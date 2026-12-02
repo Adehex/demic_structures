@@ -1,7 +1,7 @@
 import { del, list } from '@vercel/blob';
-import { json, requireAdmin } from '../server/adminSession';
-import { blobMediaItem, MEDIA_PREFIX, mediaPathInfo } from '../src/utils/blobMedia';
-import type { MediaItem } from '../src/types/media';
+import { json, requireAdmin } from '../server/adminSession.js';
+import { blobMediaItem, MEDIA_PREFIX, mediaPathInfo } from '../src/utils/blobMedia.js';
+import type { MediaItem } from '../src/types/media.js';
 
 export default {
   async fetch(request: Request) {
