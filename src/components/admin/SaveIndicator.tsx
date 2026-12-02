@@ -10,7 +10,7 @@ export function SaveIndicator() {
     return (
       <p role="alert" className="flex items-center gap-2 text-xs font-medium text-red-700">
         <AlertTriangleIcon className="h-4 w-4 shrink-0" />
-        Storage error — check browser storage or reset.
+        Changes couldn’t be published.
       </p>
     );
   }

@@ -39,7 +39,7 @@ const navItems = [
 const mobileBottomItems = navItems.slice(0, 5);
 
 export function AdminShell({ onLogout }: AdminShellProps) {
-  const { resetContent, isCustomised, saveContent, isSaving, hasUnsavedChanges, saveMessage } = useSiteContent();
+  const { resetContent, isCustomised, saveContent, isSaving, hasUnsavedChanges, saveMessage, saveState } = useSiteContent();
   const location = useLocation();
   const isEmbeddedPhoneFrame = new URLSearchParams(location.search).get('phoneFrame') === '1';
 
@@ -170,7 +170,9 @@ export function AdminShell({ onLogout }: AdminShellProps) {
           </div>
 
           {saveMessage && (
-            <div className="border-t border-emerald-500/30 bg-emerald-950/90 px-4 py-1.5 text-center text-[11px] font-medium text-emerald-200">
+            <div role={saveState === 'error' ? 'alert' : 'status'} className={`border-t px-4 py-1.5 text-center text-[11px] font-medium ${
+              saveState === 'error' ? 'border-red-400/30 bg-red-950/90 text-red-200' : 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200'
+            }`}>
               {saveMessage}
             </div>
           )}
@@ -252,7 +254,9 @@ export function AdminShell({ onLogout }: AdminShellProps) {
             </div>
           </div>
           {saveMessage && (
-            <div className="border-t border-emerald-200 bg-emerald-50 px-5 py-2 text-center text-xs font-medium text-emerald-800">
+            <div role={saveState === 'error' ? 'alert' : 'status'} className={`border-t px-5 py-2 text-center text-xs font-medium ${
+              saveState === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}>
               {saveMessage}
             </div>
           )}

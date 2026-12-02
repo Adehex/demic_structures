@@ -1,8 +1,32 @@
-import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
+import { BlobNotFoundError, BlobPreconditionFailedError, get, head, put } from '@vercel/blob';
 import { json, requireAdmin } from '../server/adminSession.js';
 
 const contentPath = 'site-content.json';
-const conflict = () => json({ error: 'The site was updated elsewhere. Copy any unsaved edits, then refresh before publishing.' }, 409);
+const conflict = () => json({ error: 'A newer version is already published. Keep this tab open and copy your unsaved edits before refreshing.' }, 409);
+
+function compareRevision(revision: string | null) {
+  // Blob downloads may mark the same revision as weak when serving JSON.
+  return revision === null ? null : revision.replace(/^W\//, '');
+}
+
+function readContent(token: string) {
+  return get(contentPath, { access: 'private', useCache: false, token });
+}
+
+async function readWriteRevision(token: string) {
+  try {
+    const { etag } = await head(contentPath, { token });
+    if (!etag || etag.startsWith('W/')) throw new Error('Blob storage did not supply a write revision.');
+    return etag;
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return null;
+    throw error;
+  }
+}
+
+function saved(revision: string) {
+  return json({ success: true, revision: compareRevision(revision) });
+}
 
 function isSiteContent(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
@@ -26,34 +50,48 @@ export default {
     }
 
     try {
-      const current = await get(contentPath, { access: 'private', useCache: false, token });
       if (request.method === 'GET') {
+        const current = await readContent(token);
         if (!current?.stream) return json({ content: null, revision: null });
         const content = await new Response(current.stream).json();
-        return json({ content, revision: current.blob.etag });
+        return json({ content, revision: compareRevision(current.blob.etag) });
       }
-      await current?.stream?.cancel();
       const body = await request.json().catch(() => null);
       if (!isSiteContent(body?.content) || (body.revision !== null && typeof body.revision !== 'string')) {
         return json({ error: 'Invalid site content.' }, 400);
       }
-      const revision = current?.blob.etag ?? null;
-      if (body.revision !== revision) return conflict();
+      const content = JSON.stringify(body.content);
+      const revision = await readWriteRevision(token);
+      if (compareRevision(body.revision) !== revision) {
+        // The write precondition comes from metadata taken before this fresh read.
+        const current = await readContent(token);
+        if (!current?.stream) return conflict();
+        if (await new Response(current.stream).text() === content) {
+          return saved(current.blob.etag);
+        }
+        // Open editors can still send a revision obtained from the download response.
+        if (!revision || body.revision === null || compareRevision(current.blob.etag) !== compareRevision(body.revision)) {
+          return conflict();
+        }
+      }
       try {
-        const saved = await put(contentPath, JSON.stringify(body.content), {
+        const published = await put(contentPath, content, {
           access: 'private',
           token,
           contentType: 'application/json',
           allowOverwrite: revision !== null,
           ifMatch: revision ?? undefined,
         });
-        return json({ success: true, revision: saved.etag });
+        return saved(published.etag);
       } catch (error) {
-        if (error instanceof BlobPreconditionFailedError) return conflict();
-        if (revision === null) {
-          const created = await get(contentPath, { access: 'private', useCache: false, token });
-          await created?.stream?.cancel();
-          if (created) return conflict();
+        if (error instanceof BlobPreconditionFailedError || revision === null) {
+          const current = await readContent(token);
+          if (current?.stream) {
+            return await new Response(current.stream).text() === content
+              ? saved(current.blob.etag)
+              : conflict();
+          }
+          if (error instanceof BlobPreconditionFailedError) return conflict();
         }
         throw error;
       }
